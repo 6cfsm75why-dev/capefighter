@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lily Leap</title>
+<link href="https://fonts.googleapis.com/css2?family=Chewy&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--pond:#bfe8e0;--ink:#123c3a;--pad:#3f9b54;--card:#fff;--pop:#ff6fa5}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--pond:#0d2b33;--ink:#e6fbf4;--pad:#2f7d45;--card:#17414a;--pop:#ff8ab8}}
+body{margin:0;min-height:100vh;background:var(--pond);color:var(--ink);font:600 18px Nunito,sans-serif;text-align:center}
+main{padding:3vh 4vw}
+h1,h2{font-family:Chewy,cursive;font-weight:400;margin:.3em 0}
+h1{font-size:clamp(36px,6vw,80px)} h2{font-size:clamp(28px,4vw,56px)}
+input,button{font:800 22px Nunito,sans-serif;border-radius:14px;border:3px solid var(--ink);padding:14px;box-sizing:border-box;width:100%;max-width:420px;margin:8px auto;display:block;background:var(--card);color:var(--ink)}
+button{background:var(--pop);color:#123c3a;cursor:pointer}
+.pond{display:flex;flex-wrap:wrap;justify-content:center;gap:3vw;margin:6vh 0}
+.seat{width:200px}
+.frog{font-size:80px;line-height:1;position:relative;top:20px}
+.lily{height:50px;border-radius:50%;background:var(--pad)}
+.say{background:var(--card);border-radius:14px;padding:8px;min-height:1.4em;overflow-wrap:anywhere;cursor:pointer}
+.off{opacity:.4} #qr img{border:12px solid #fff;border-radius:12px}
+</style>
+</head>
+<body>
+<main id="app">Loading…</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const CATS=["A country in Africa","An animal with stripes","A UK town or city","A kind of cheese","A chocolate bar","A Pokémon","A bone in the body","A Premier League club, past or present","A pizza topping","A car brand","A tool in a toolbox","A Disney film","A type of tree","A sea creature","A Roblox game","A capital city","A musical instrument","A breed of dog","A crisp flavour","An element on the periodic table","A board game","A YouTuber","A fruit with a stone or pips","Something electrical in a house","A shop on the high street"];
+const app=document.getElementById('app');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const room=new URLSearchParams(location.search).get('room');
+const PREFIX='lilyleap-game-';
+if(!window.Peer) app.textContent='Could not load. Check the internet connection and refresh.';
+else room?phone(room.toUpperCase()):tv();
+
+function tv(){
+  const code=Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.random()*23|0]).join('');
+  const players=[]; let phase='lobby',round=0,left=0,deck=[],timer;
+  const peer=new Peer(PREFIX+code);
+  const url=location.href.split(/[?#]/)[0]+'?room='+code;
+  peer.on('open',draw);
+  peer.on('error',e=>app.textContent='Connection problem ('+e.type+'). Refresh the TV.');
+  peer.on('disconnected',()=>peer.reconnect());
+  peer.on('connection',c=>{
+    c.on('data',m=>{
+      let p=players.find(p=>p.conn===c);
+      if(m.t==='join'){
+        p=players.find(q=>q.id===m.id);
+        if(!p){
+          if(players.length>=8)return c.send({phase:'full'});
+          p={id:m.id,score:0,ans:'',pts:0};players.push(p);
+        }
+        p.name=String(m.name).slice(0,14);p.conn=c;p.on=true;
+      } else if(!p) return;
+      else if(m.t==='ans'&&phase==='ask'){
+        p.ans=String(m.v).trim().slice(0,40);
+        if(players.filter(q=>q.on).every(q=>q.ans))return reveal();
+      } else if(m.t==='next'&&p===players[0]) return next();
+      draw();
+    });
+    c.on('close',()=>{const p=players.find(p=>p.conn===c);if(p){p.on=false;draw();}});
+  });
+
+  function next(){
+    if(phase==='ask'||!players.length)return;
+    if(phase==='lobby'||phase==='end'){
+      round=0;players.forEach(p=>p.score=0);
+      deck=CATS.slice().sort(()=>Math.random()-.5);
+    } else players.forEach(p=>p.score+=p.pts);
+    if(round===7){phase='end';return draw();}
+    round++;phase='ask';left=25;
+    players.forEach(p=>{p.ans='';p.pts=0;p.veto=false;});
+    clearInterval(timer);
+    timer=setInterval(()=>{if(--left<=0)reveal();else draw();},1000);
+    draw();
+  }
+  const key=s=>s.toLowerCase().normalize('NFD').replace(/^(the|a|an) /,'').replace(/[^a-z0-9]/g,'').replace(/s$/,'');
+  function score(){
+    players.forEach(p=>{
+      const n=players.filter(q=>!q.veto&&q.ans&&key(q.ans)===key(p.ans)).length;
+      p.pts=!p.ans||p.veto?0:n===1?100:n===2?50:25;
+    });
+  }
+  function reveal(){clearInterval(timer);phase='reveal';score();draw();}
+
+  function draw(){
+    players.forEach(p=>p.on&&p.conn.send({phase,round,left,cat:deck[round-1],score:p.score,sent:p.ans,pts:p.pts,vip:p===players[0]}));
+    const list=phase==='end'?players.slice().sort((a,b)=>b.score-a.score):players;
+    const seats=list.map(p=>{
+      let say=phase==='ask'?(p.ans?'Locked in':'Thinking…'):phase==='reveal'?(p.veto?'Not allowed':esc(p.ans||'No answer')+' +'+p.pts):p.score+' points';
+      return `<div class="seat ${p.on?'':'off'}"><div class="frog">🐸</div><div class="lily"></div><h2>${esc(p.name)}</h2><div class="say" data-i="${players.indexOf(p)}">${say}</div><p>${p.score} total</p></div>`;
+    }).join('');
+    let head,foot='';
+    if(phase==='lobby'){
+      const q=qrcode(0,'M');q.addData(url);q.make();
+      head=`<h1>Lily Leap</h1><div id="qr">${q.createImgTag(6,0)}</div><h2>Room ${code}</h2><p>Scan with your phone camera. Rarest answer in the room leaps highest.</p>`;
+      foot=players.length?'<button id="go">Start the game</button>':'';
+    } else if(phase==='ask') head=`<p>Round ${round} of 7, ${left} seconds</p><h1>${esc(deck[round-1])}</h1>`;
+    else if(phase==='reveal'){
+      head=`<h1>${esc(deck[round-1])}</h1><p>Wrong answer? Click it to disallow it.</p>`;
+      foot='<button id="go">Next</button>';
+    } else {
+      head=`<h1>${esc(list[0].name)} wins!</h1>`;
+      foot='<button id="go">Play again</button>';
+    }
+    app.innerHTML=head+`<div class="pond">${seats}</div>`+foot;
+    const go=document.getElementById('go');if(go)go.onclick=next;
+    if(phase==='reveal')app.querySelectorAll('.say').forEach(el=>el.onclick=()=>{
+      const p=players[el.dataset.i];p.veto=!p.veto;score();draw();
+    });
+  }
+}
+
+function phone(code){
+  let id;try{id=localStorage.lily||(localStorage.lily=Math.random().toString(36).slice(2));}catch(e){id=Math.random().toString(36).slice(2);}
+  app.innerHTML='<h1>Lily Leap</h1><input id="name" maxlength="14" placeholder="Your name"><button id="join">Join room '+esc(code)+'</button>';
+  document.getElementById('join').onclick=()=>{
+    const name=document.getElementById('name').value.trim();if(!name)return;
+    app.textContent='Joining…';
+    const peer=new Peer();let seen='';
+    const lost=()=>app.innerHTML='<h2>Lost the TV</h2><button onclick="location.reload()">Rejoin</button>';
+    peer.on('error',lost);
+    peer.on('open',()=>{
+      const c=peer.connect(PREFIX+code,{reliable:true});
+      c.on('open',()=>c.send({t:'join',id,name}));
+      c.on('close',lost);
+      c.on('data',s=>{
+        if(s.phase==='full'){app.textContent='This room is full.';return;}
+        const k=[s.phase,s.round,s.sent,s.pts,s.vip].join('|');
+        const box=document.getElementById('ans');
+        const send=()=>{const v=document.getElementById('ans').value.trim();if(v)c.send({t:'ans',v});};
+        if(k!==seen){
+          seen=k;
+          const nextBtn=s.vip?`<button id="next">${s.phase==='lobby'?'Start the game':s.phase==='end'?'Play again':'Next'}</button>`:'';
+          if(s.phase==='ask') app.innerHTML=`<p id="t"></p><h2>${esc(s.cat)}</h2>`+(s.sent?`<p>Locked in: ${esc(s.sent)}</p>`:'<input id="ans" maxlength="40" placeholder="Type your answer" autocomplete="off"><button id="send">Lock it in</button>');
+          else app.innerHTML=`<h2>${s.phase==='lobby'?"You're in!":s.phase==='end'?'Game over':'+'+s.pts+' points'}</h2><p>Look at the TV</p>`+nextBtn;
+          const b=document.getElementById('send'),n=document.getElementById('next');
+          if(b){b.onclick=send;document.getElementById('ans').onkeydown=e=>{if(e.key==='Enter')send();};}
+          if(n)n.onclick=()=>c.send({t:'next'});
+        }
+        const t=document.getElementById('t');if(t)t.textContent=s.left+' seconds';
+        if(s.phase==='ask'&&s.left<=2&&box)send();
+      });
+    });
+  };
+}
+</script>
+</body>
+</html>
